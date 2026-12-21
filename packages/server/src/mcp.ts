@@ -34,6 +34,31 @@ function describeResult(r: ActionResult): string {
   }
 }
 
+/** Refusals the owner can fix by changing the setup, not by approving: scope errors, a frozen account, a revoked key. */
+const OWNER_FIX_ERRORS = new Set([...SCOPE_ERRORS, 'AccountFrozen', 'SessionNotActive']);
+
+/** The outcome as fields an agent can branch on, next to the text from describeResult. */
+function structuredResult(r: ActionResult) {
+  const code = r.status === 'needs_approval' || r.status === 'rejected' ? r.code : undefined;
+  return {
+    status: r.status,
+    ...(code ? { code } : {}),
+    ownerCanApprove: r.status === 'needs_approval',
+    ownerCanFix: code !== undefined && OWNER_FIX_ERRORS.has(code),
+    ...(r.status === 'needs_approval' ? { requestId: r.requestId } : {}),
+  };
+}
+
+const resultShape = {
+  status: z.enum(['executed', 'needs_approval', 'rejected', 'failed']),
+  code: z.string().optional().describe('Policy error name, e.g. OverPeriodBudget'),
+  ownerCanApprove: z.boolean().describe('True when an approval request was created for the owner'),
+  ownerCanFix: z.boolean().describe('True when the owner can change the setup, e.g. the allow-list, freeze or revoke'),
+  requestId: z.string().optional().describe('Approval request id, to check with get_request'),
+};
+
+const payment = (r: ActionResult) => ({ ...text(describeResult(r)), structuredContent: structuredResult(r) });
+
 /** Builds the MCP server an agent connects to. Every tool acts as the agent's session key. */
 export function createMcpServer(service: WalletService): McpServer {
   const server = new McpServer(
@@ -94,8 +119,9 @@ export function createMcpServer(service: WalletService): McpServer {
         reason: z.string().describe('What the payment is for, shown to the owner'),
       },
       annotations: PAYS,
+      outputSchema: resultShape,
     },
-    async ({ to, amount, reason }) => text(describeResult(await service.sendEth(to, amount, reason))),
+    async ({ to, amount, reason }) => payment(await service.sendEth(to, amount, reason)),
   );
 
   server.registerTool(
@@ -110,8 +136,9 @@ export function createMcpServer(service: WalletService): McpServer {
         reason: z.string().describe('What the payment is for, shown to the owner'),
       },
       annotations: PAYS,
+      outputSchema: resultShape,
     },
-    async ({ token, to, amount, reason }) => text(describeResult(await service.sendToken(token, to, amount, reason))),
+    async ({ token, to, amount, reason }) => payment(await service.sendToken(token, to, amount, reason)),
   );
 
   server.registerTool(
@@ -129,9 +156,10 @@ export function createMcpServer(service: WalletService): McpServer {
         reason: z.string().describe('What the call is for, shown to the owner'),
       },
       annotations: PAYS,
+      outputSchema: resultShape,
     },
     async (input) =>
-      text(describeResult(await service.callContract(input.target, input.function, input.args, input.value, input.reason))),
+      payment(await service.callContract(input.target, input.function, input.args, input.value, input.reason)),
   );
 
   server.registerTool(
