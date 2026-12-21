@@ -85,7 +85,7 @@ describe('MCP tools', () => {
 
   it('send_token tells the agent to wait for the owner when over the limit', async () => {
     const { run } = await connect({
-      sendToken: { status: 'needs_approval', requestId: 'r1', summary: 'Send 80 dUSD to merchant', blockedBy: 'over the per-transaction limit' },
+      sendToken: { status: 'needs_approval', requestId: 'r1', summary: 'Send 80 dUSD to merchant', blockedBy: 'over the per-transaction limit', code: 'OverTransactionLimit' },
     });
     const out = await run('send_token', { token: 'dUSD', to: 'merchant', amount: '80', reason: 'plan' });
     expect(out).toContain('Waiting for the owner: Send 80 dUSD to merchant.');
