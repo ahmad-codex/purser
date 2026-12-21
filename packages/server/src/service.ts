@@ -30,7 +30,7 @@ import { RequestStore, type ApprovalRequest } from './requests.ts';
 
 export type ActionResult =
   | { status: 'executed'; txHash: Hex; explorer?: string; summary: string; remaining: string[] }
-  | { status: 'needs_approval'; requestId: string; summary: string; blockedBy: string; approveAt?: string }
+  | { status: 'needs_approval'; requestId: string; summary: string; blockedBy: string; code: string; approveAt?: string }
   | { status: 'rejected'; summary: string; reason: string; code: string }
   | { status: 'failed'; summary: string; txHash?: Hex; reason: string };
 
@@ -140,7 +140,7 @@ export class WalletService {
   private blocked(calls: Call[], summary: string, reason: string, error: PolicyError): ActionResult {
     if (!error.approvable) return { status: 'rejected', summary, reason: error.message, code: error.name };
     const request = this.requests.create({ calls, summary, reason, blockedBy: error.message });
-    return { status: 'needs_approval', requestId: request.id, summary, blockedBy: error.message, approveAt: this.consoleUrl() };
+    return { status: 'needs_approval', requestId: request.id, summary, blockedBy: error.message, code: error.name, approveAt: this.consoleUrl() };
   }
 
   async remainingLines(): Promise<string[]> {
