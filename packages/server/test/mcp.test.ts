@@ -40,7 +40,9 @@ async function connect(results: Partial<Record<'sendEth' | 'sendToken' | 'callCo
     const res = await client.callTool({ name, arguments: args });
     return (res.content as { text: string }[]).map((c) => c.text).join('\n');
   };
-  return { client, requests, run };
+  const structured = async (name: string, args: Record<string, unknown> = {}) =>
+    (await client.callTool({ name, arguments: args })).structuredContent;
+  return { client, requests, run, structured };
 }
 
 describe('MCP tools', () => {
@@ -110,5 +112,61 @@ describe('MCP tools', () => {
     expect(await run('get_request', { id: r.id })).toBe(`Request ${r.id} (Send 1 ETH) is executed. Transaction: 0x01`);
     expect(await run('list_requests')).toContain(`${r.id} executed`);
     expect(await run('get_request', { id: 'nope' })).toBe('No request nope.');
+  });
+
+  it('declares an output schema on the payment tools only', async () => {
+    const { client } = await connect();
+    const { tools } = await client.listTools();
+    const withSchema = tools.filter((t) => t.outputSchema).map((t) => t.name).sort();
+    expect(withSchema).toEqual(['call_contract', 'send_eth', 'send_token']);
+  });
+
+  it('send_eth returns structured fields for a payment that went through', async () => {
+    const { structured } = await connect({
+      sendEth: { status: 'executed', txHash: '0xabc', summary: 'Send 0.01 ETH to merchant', remaining: ['0.09 ETH left'] },
+    });
+    expect(await structured('send_eth', { to: 'merchant', amount: '0.01', reason: 'credits' })).toEqual({
+      status: 'executed',
+      ownerCanApprove: false,
+      ownerCanFix: false,
+    });
+  });
+
+  it('send_token returns the code and request id when over the limit', async () => {
+    const { structured } = await connect({
+      sendToken: { status: 'needs_approval', requestId: 'r1', summary: 'Send 80 dUSD to merchant', blockedBy: 'over the per-transaction limit', code: 'OverTransactionLimit' },
+    });
+    expect(await structured('send_token', { token: 'dUSD', to: 'merchant', amount: '80', reason: 'plan' })).toEqual({
+      status: 'needs_approval',
+      code: 'OverTransactionLimit',
+      ownerCanApprove: true,
+      ownerCanFix: false,
+      requestId: 'r1',
+    });
+  });
+
+  it('call_contract marks scope and frozen refusals as fixable by the owner, not approvable', async () => {
+    for (const code of ['CallNotAllowed', 'AccountFrozen']) {
+      const { structured } = await connect({
+        callContract: { status: 'rejected', summary: 'Call drain on vault', reason: 'Refused.', code },
+      });
+      expect(await structured('call_contract', { target: 'vault', function: 'drain()', reason: 'x' })).toEqual({
+        status: 'rejected',
+        code,
+        ownerCanApprove: false,
+        ownerCanFix: true,
+      });
+    }
+  });
+
+  it('send_eth returns a failed outcome without a code', async () => {
+    const { structured } = await connect({
+      sendEth: { status: 'failed', summary: 'Send 0.01 ETH to merchant', reason: 'The call reverted.' },
+    });
+    expect(await structured('send_eth', { to: 'merchant', amount: '0.01', reason: 'credits' })).toEqual({
+      status: 'failed',
+      ownerCanApprove: false,
+      ownerCanFix: false,
+    });
   });
 });
