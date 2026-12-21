@@ -114,6 +114,7 @@ Try *"pay the merchant 0.3 ETH"* to see an approval request show up in the conso
 
 Each payment tool returns one of: done (with the transaction hash and the budget left), waiting for
 the owner (with the request id), or refused (with a reason the model can act on).
+The same outcome also comes back as structured output (`status`, `code`, `ownerCanApprove`, `ownerCanFix`, `requestId`), so an agent can branch on it without parsing the text.
 
 ## The policy
 
